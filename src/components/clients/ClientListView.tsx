@@ -29,7 +29,9 @@ interface ClientListViewProps {
 
 export const ClientListView: React.FC<ClientListViewProps> = ({ onOpenJournal }) => {
   const { currentUser, registerClient } = useAuth();
-  const [clients, setClients] = useState<UserProfile[]>([]);
+  const [clients, setClients] = useState<UserProfile[]>(() =>
+    dbService.getCachedUsers().filter(u => u.role === 'client')
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedJournalClient, setSelectedJournalClient] = useState<UserProfile | null>(null);
   const [isJournalOpen, setIsJournalOpen] = useState(false);
@@ -65,10 +67,20 @@ export const ClientListView: React.FC<ClientListViewProps> = ({ onOpenJournal })
   const canViewPhone = (currentUser?.role === 'superadmin' || currentUser?.role === 'hovedadmin') || currentUser?.permissions?.canViewClientPhone !== false;
   const canViewEmail = (currentUser?.role === 'superadmin' || currentUser?.role === 'hovedadmin') || currentUser?.permissions?.canViewClientEmail !== false;
   const canEditJournals = (currentUser?.role === 'superadmin' || currentUser?.role === 'hovedadmin') || currentUser?.permissions?.canEditJournals !== false;
-  const isSuperAdmin = (currentUser?.role === 'superadmin' || currentUser?.role === 'hovedadmin');
+  const isHeadAdmin = (currentUser?.role === 'superadmin' || currentUser?.role === 'hovedadmin');
 
   useEffect(() => {
     loadClients();
+
+    const handleDataUpdate = (e: any) => {
+      const type = e?.detail?.type;
+      if (type === 'users' || !type) {
+        setClients(dbService.getCachedUsers().filter(u => u.role === 'client'));
+      }
+    };
+
+    window.addEventListener('dintid_data_updated', handleDataUpdate);
+    return () => window.removeEventListener('dintid_data_updated', handleDataUpdate);
   }, []);
 
   const loadClients = async () => {
@@ -197,7 +209,7 @@ export const ClientListView: React.FC<ClientListViewProps> = ({ onOpenJournal })
           <span className="text-xs font-normal text-slate-400">({clients.length})</span>
         </h1>
 
-        {isSuperAdmin && (
+        {(isHeadAdmin || currentUser?.role === 'admin') && (
           <button
             onClick={() => setIsNewClientModalOpen(true)}
             className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors flex-shrink-0"
@@ -481,7 +493,7 @@ export const ClientListView: React.FC<ClientListViewProps> = ({ onOpenJournal })
                             {isDeactivated ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
                           </button>
 
-                          {isSuperAdmin && (
+                          {isHeadAdmin && (
                             <button
                               onClick={() => handleDeleteClient(client.uid, client.displayName)}
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-slate-200 bg-white"

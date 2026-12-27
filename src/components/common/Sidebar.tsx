@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { 
   LogOut, 
@@ -6,8 +6,6 @@ import {
   Settings, 
   Calendar as CalendarIcon, 
   LayoutDashboard,
-  Menu, 
-  X, 
   BookOpen, 
   Building2, 
   MessageSquare,
@@ -25,13 +23,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, setCurrentTab }) =
     activeCompany, 
     logout
   } = useAuth();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (!currentUser) return null;
 
   const handleNavClick = (tab: string) => {
     setCurrentTab(tab);
-    setMobileMenuOpen(false);
   };
 
   const isSuperAdmin = currentUser.role === 'superadmin';
@@ -74,90 +70,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, setCurrentTab }) =
 
   return (
     <>
-      {/* MOBIL TOPPLINJE */}
-      <header className="lg:hidden sticky top-0 z-40 bg-[#0f172a] border-b border-slate-800/80 px-4 py-3 flex items-center justify-between text-white flex-shrink-0">
+      {/* MOBIL/NETTBRETT TOPPLINJE (Uten hamburgermeny - all navigasjon er i bunnmenyen) */}
+      <header className="lg:hidden sticky top-0 z-40 bg-[#0f172a] border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between text-white flex-shrink-0">
         <div 
           className="flex items-center gap-2.5 cursor-pointer"
-          onClick={() => handleNavClick(isSuperAdmin ? 'companies' : 'dashboard')}
+          onClick={() => setCurrentTab(isSuperAdmin ? 'companies' : 'dashboard')}
         >
-          <div className="w-7 h-7 rounded-lg bg-sky-600 flex items-center justify-center font-bold text-xs text-white">
+          <div className="w-7 h-7 rounded-lg bg-sky-600 flex items-center justify-center font-bold text-xs text-white shadow-xs">
             T1
           </div>
           <div>
-            <span className="text-base font-bold tracking-tight text-white leading-tight block">Tid1Din</span>
+            <span className="text-sm font-bold tracking-tight text-white leading-tight block">Tid1Din</span>
             <span className="text-[10px] text-slate-400 block -mt-0.5">{getSubTitle()}</span>
           </div>
         </div>
 
-        <button
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
-          aria-label="Meny"
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
-      </header>
-
-      {/* MOBIL MENYSKUFFE */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div 
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative w-64 max-w-[80vw] bg-[#0f172a] border-r border-slate-800 h-full flex flex-col justify-between z-10 animate-in slide-in-from-left duration-200">
-            <div>
-              <div className="p-4 border-b border-slate-800/70 flex items-center justify-between">
-                <div>
-                  <span className="text-lg font-bold tracking-tight text-white block">Tid1Din</span>
-                  <span className="text-[11px] text-slate-400">{getSubTitle()}</span>
-                </div>
-                <button
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <nav className="p-3 space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = currentTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleNavClick(item.id)}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors ${
-                        isActive
-                          ? 'bg-sky-600 text-white font-semibold'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 flex-shrink-0" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            <div className="p-3 border-t border-slate-800/70 flex items-center justify-between">
-              <div className="min-w-0 pr-2">
-                <p className="text-xs font-semibold text-white truncate">{currentUser.displayName}</p>
-                <p className="text-[10px] text-slate-400">{getRoleLabel()}</p>
-              </div>
-              <button
-                onClick={() => logout()}
-                className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition-colors"
-                title="Logg ut"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+        <div className="flex items-center gap-2">
+          <div className="text-right">
+            <p className="text-xs font-semibold text-white leading-tight truncate max-w-[130px]">{currentUser.displayName}</p>
+            <p className="text-[10px] text-slate-400 leading-tight">{getRoleLabel()}</p>
           </div>
+          <button
+            onClick={() => logout()}
+            className="p-1.5 text-white hover:text-slate-200 hover:bg-white/10 rounded-lg transition-colors ml-1 cursor-pointer"
+            title="Logg ut"
+            aria-label="Logg ut"
+          >
+            <LogOut className="w-5 h-5 text-white" />
+          </button>
         </div>
-      )}
+      </header>
 
       {/* DESKTOP SIDEBAR */}
       <aside className="hidden lg:flex lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 bg-[#0f172a] border-r border-slate-800/70 flex-col justify-between z-40 text-white">
@@ -207,10 +149,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, setCurrentTab }) =
           </div>
           <button
             onClick={() => logout()}
-            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800/60 rounded-lg transition-colors flex-shrink-0"
+            className="p-1.5 text-white hover:text-slate-200 hover:bg-white/10 rounded-lg transition-colors cursor-pointer flex-shrink-0"
             title="Logg ut"
+            aria-label="Logg ut"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 text-white" />
           </button>
         </div>
       </aside>

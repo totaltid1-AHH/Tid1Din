@@ -25,7 +25,9 @@ import {
   Settings, 
   BookOpen,
   Building2,
-  Clock
+  Clock,
+  MessageSquare,
+  LogOut
 } from 'lucide-react';
 
 const AppContent: React.FC = () => {
@@ -36,7 +38,8 @@ const AppContent: React.FC = () => {
     is2FASetupModalOpen, 
     setup2FAUser, 
     close2FASetupModal, 
-    updateUser2FA 
+    updateUser2FA,
+    logout
   } = useAuth();
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [bookingInitialDate, setBookingInitialDate] = useState<string | undefined>(undefined);
@@ -100,6 +103,48 @@ const AppContent: React.FC = () => {
       {/* Svart sidefeltmeny (venstre side på desktop, topplinje + skuff på mobil/iPad stående) */}
       <Sidebar currentTab={currentTab} setCurrentTab={handleNavTab} />
 
+      {/* DESKTOP TOPPBAR (Vises øverst på skjermen på desktop med hvitt 'Logg ut'-ikon oppe til høyre) */}
+      <header className="hidden lg:flex sticky top-0 z-30 bg-[#0f172a] border-b border-slate-800/80 px-6 py-2.5 items-center justify-between flex-shrink-0 text-white shadow-xs">
+        <div className="flex items-center gap-3">
+          <span className="text-sm font-bold text-white tracking-tight">
+            {currentUser.role === 'superadmin' 
+              ? 'Systemadministrasjon (Multi-SaaS)' 
+              : activeCompany?.treatmentPlace || activeCompany?.name || 'Tid1Din'}
+          </span>
+          {activeCompany?.orgNumber && currentUser.role !== 'superadmin' && (
+            <span className="text-xs text-slate-400 font-mono">
+              Org: {activeCompany.orgNumber}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="text-right">
+            <p className="text-xs font-semibold text-white leading-tight">
+              {currentUser.displayName}
+            </p>
+            <p className="text-[10px] text-slate-400 leading-tight">
+              {currentUser.role === 'superadmin' ? 'Superadmin' :
+               currentUser.role === 'hovedadmin' ? 'Hovedadmin' :
+               currentUser.role === 'admin' ? 'Behandler' :
+               `Klient #${currentUser.customerNumber || 1000}`}
+            </p>
+          </div>
+
+          <div className="h-5 w-px bg-slate-800 mx-1" />
+
+          {/* Logg ut-ikon oppe til høyre - kun hvitt ikon uten tekst */}
+          <button
+            onClick={() => logout()}
+            className="p-1.5 text-white hover:text-slate-200 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+            title="Logg ut"
+            aria-label="Logg ut"
+          >
+            <LogOut className="w-5 h-5 text-white" />
+          </button>
+        </div>
+      </header>
+
       {isJournalTab ? (
         <div className="w-full flex-1 flex flex-col overflow-hidden min-h-0">
           {isStaffOrAdmin && (
@@ -113,7 +158,7 @@ const AppContent: React.FC = () => {
       ) : (
         <div className="w-full flex-1">
           {/* Mobil/iPad: full bredde, Desktop: max-w-7xl px-4 */}
-          <main className={`w-full max-w-full lg:max-w-7xl lg:mx-auto px-0 sm:px-4 lg:px-8 py-0 sm:py-6 ${currentUser.role === 'superadmin' ? 'pb-8' : 'pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]'} lg:pb-8`}>
+          <main className="w-full max-w-full lg:max-w-7xl lg:mx-auto px-0 sm:px-4 lg:px-8 py-0 sm:py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
             
             {/* Super-admin portal: Viser bedriftsoversikt eller SMS-styring */}
             {currentUser.role === 'superadmin' ? (
@@ -191,80 +236,103 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      {/* Bunn-navigasjon på mobil for bedriftsbrukere (skjult for super-admin) */}
-      {currentUser.role !== 'superadmin' && (
-        <nav
-          className="sm:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-slate-200/80 flex items-center justify-around px-2 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom,0px))] w-full"
-        >
-          <button
-            onClick={() => handleNavTab('dashboard')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-              currentTab === 'dashboard' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
-            }`}
-          >
-            <LayoutDashboard className="w-4.5 h-4.5 mb-0.5" />
-            <span className="text-[10px]">Oversikt</span>
-          </button>
-
-          <button
-            onClick={() => handleNavTab('calendar')}
-            className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-              currentTab === 'calendar' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
-            }`}
-          >
-            <CalendarIcon className="w-4.5 h-4.5 mb-0.5" />
-            <span className="text-[10px]">Kalender</span>
-          </button>
-
-          {currentUser.role === 'client' && (
+      {/* Bunn-navigasjon på mobil og nettbrett */}
+      <nav
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-slate-200/80 flex items-center justify-around px-2 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom,0px))] w-full shadow-lg"
+      >
+        {currentUser.role === 'superadmin' ? (
+          <>
             <button
-              onClick={() => handleNavTab('booking')}
+              onClick={() => handleNavTab('companies')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-                currentTab === 'booking' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                currentTab === 'companies' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
               }`}
             >
-              <Clock className="w-4.5 h-4.5 mb-0.5" />
-              <span className="text-[10px]">Bestill</span>
+              <Building2 className="w-4.5 h-4.5 mb-0.5" />
+              <span className="text-[10px]">Bedrifter</span>
             </button>
-          )}
-
-          {isStaffOrAdmin && (
             <button
-              onClick={() => handleNavTab('journal')}
+              onClick={() => handleNavTab('sms_admin')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-                currentTab === 'journal' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                currentTab === 'sms_admin' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
               }`}
             >
-              <BookOpen className="w-4.5 h-4.5 mb-0.5" />
-              <span className="text-[10px]">Journal</span>
+              <MessageSquare className="w-4.5 h-4.5 mb-0.5" />
+              <span className="text-[10px]">SMS & API</span>
             </button>
-          )}
-
-          {isStaffOrAdmin && (
+          </>
+        ) : (
+          <>
             <button
-              onClick={() => handleNavTab('clients')}
+              onClick={() => handleNavTab('dashboard')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-                currentTab === 'clients' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                currentTab === 'dashboard' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
               }`}
             >
-              <Users className="w-4.5 h-4.5 mb-0.5" />
-              <span className="text-[10px]">Klienter</span>
+              <LayoutDashboard className="w-4.5 h-4.5 mb-0.5" />
+              <span className="text-[10px]">Oversikt</span>
             </button>
-          )}
 
-          {isStaffOrAdmin && (
             <button
-              onClick={() => handleNavTab('admin_settings')}
+              onClick={() => handleNavTab('calendar')}
               className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
-                currentTab === 'admin_settings' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                currentTab === 'calendar' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
               }`}
             >
-              <Settings className="w-4.5 h-4.5 mb-0.5" />
-              <span className="text-[10px]">Klinikk</span>
+              <CalendarIcon className="w-4.5 h-4.5 mb-0.5" />
+              <span className="text-[10px]">Kalender</span>
             </button>
-          )}
-        </nav>
-      )}
+
+            {currentUser.role === 'client' && (
+              <button
+                onClick={() => handleNavTab('booking')}
+                className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
+                  currentTab === 'booking' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <Clock className="w-4.5 h-4.5 mb-0.5" />
+                <span className="text-[10px]">Bestill</span>
+              </button>
+            )}
+
+            {isStaffOrAdmin && (
+              <button
+                onClick={() => handleNavTab('journal')}
+                className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
+                  currentTab === 'journal' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <BookOpen className="w-4.5 h-4.5 mb-0.5" />
+                <span className="text-[10px]">Journal</span>
+              </button>
+            )}
+
+            {isStaffOrAdmin && (
+              <button
+                onClick={() => handleNavTab('clients')}
+                className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
+                  currentTab === 'clients' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <Users className="w-4.5 h-4.5 mb-0.5" />
+                <span className="text-[10px]">Klienter</span>
+              </button>
+            )}
+
+            {isStaffOrAdmin && (
+              <button
+                onClick={() => handleNavTab('admin_settings')}
+                className={`flex flex-col items-center justify-center flex-1 py-1 transition-colors ${
+                  currentTab === 'admin_settings' ? 'text-sky-600 font-semibold' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <Settings className="w-4.5 h-4.5 mb-0.5" />
+                <span className="text-[10px]">Klinikk</span>
+              </button>
+            )}
+          </>
+        )}
+      </nav>
     </div>
   );
 };

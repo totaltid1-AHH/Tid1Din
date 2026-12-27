@@ -381,16 +381,27 @@ class DatabaseService {
       return this.memoryUsers;
     }
     const local = this.getLocal<UserProfile[]>('users', SEED_USERS);
-    // Sikre at superadmin total.tid1@gmail.com alltid er tilgjengelig
-    if (!local.some(u => u.email.toLowerCase() === 'total.tid1@gmail.com')) {
-      const superSeed = SEED_USERS.find(u => u.uid === 'u_superadmin_total');
-      if (superSeed) {
-        local.unshift(superSeed);
-        this.setLocal('users', local);
+    // Dedupliser basert på uid og normaliser companyId
+    const map = new Map<string, UserProfile>();
+    for (const u of local) {
+      if (u && u.uid) {
+        map.set(u.uid, {
+          ...u,
+          companyId: u.role === 'superadmin' ? u.companyId : (u.companyId || 'comp_hovden')
+        });
       }
     }
-    const cleaned = this.sanitizeUsers(local);
+    const localDeduplicated = Array.from(map.values());
+    // Sikre at superadmin total.tid1@gmail.com alltid er tilgjengelig
+    if (!localDeduplicated.some(u => u.email.toLowerCase() === 'total.tid1@gmail.com')) {
+      const superSeed = SEED_USERS.find(u => u.uid === 'u_superadmin_total');
+      if (superSeed) {
+        localDeduplicated.unshift(superSeed);
+      }
+    }
+    const cleaned = this.sanitizeUsers(localDeduplicated);
     this.memoryUsers = cleaned;
+    this.setLocal('users', cleaned);
     return cleaned;
   }
 
@@ -399,18 +410,32 @@ class DatabaseService {
     if (filterCompanyId === 'all') {
       return all;
     }
-    const target = filterCompanyId || this.getActiveCompanyId();
-    return all.filter(u => u.companyId === target || (!u.companyId && target === 'comp_hovden'));
+    const target = filterCompanyId || this.getActiveCompanyId() || 'comp_hovden';
+    return all.filter(u => (u.companyId || 'comp_hovden') === target);
   }
 
   public getCachedAppointments(filterCompanyId?: string): Appointment[] {
     const local = this.getLocal<Appointment[]>('appointments', []);
-    this.memoryAppointments = local;
-    if (filterCompanyId === 'all') {
-      return local;
+    // Dedupliser basert på id for å rydde opp eventuelle akkumulerte duplikater fra LocalStorage
+    const map = new Map<string, Appointment>();
+    for (const a of local) {
+      if (a && a.id) {
+        map.set(a.id, {
+          ...a,
+          companyId: a.companyId || 'comp_hovden'
+        });
+      }
     }
-    const target = filterCompanyId || this.getActiveCompanyId();
-    return local.filter(a => a.companyId === target || (!a.companyId && target === 'comp_hovden'));
+    const deduplicated = Array.from(map.values());
+    if (deduplicated.length !== local.length) {
+      this.setLocal('appointments', deduplicated);
+    }
+    this.memoryAppointments = deduplicated;
+    if (filterCompanyId === 'all') {
+      return deduplicated;
+    }
+    const target = filterCompanyId || this.getActiveCompanyId() || 'comp_hovden';
+    return deduplicated.filter(a => (a.companyId || 'comp_hovden') === target);
   }
 
   public getCachedWorkingHours(therapistId?: string, companyId?: string): WorkingHoursConfig {
@@ -517,27 +542,7 @@ class DatabaseService {
       tomorrow.setDate(today.getDate() + 1);
       const dateStr = tomorrow.toISOString().split('T')[0];
 
-      const seedAppointments: Appointment[] = [
-        {
-          id: 'apt_1',
-          companyId: 'comp_hovden',
-          clientId: 'u_client_1000',
-          clientNumber: 1000,
-          clientName: 'Ola Hansen',
-          clientPhone: '91234567',
-          clientEmail: 'ola.hansen@eksempel.no',
-          date: dateStr,
-          startTime: '09:00',
-          endTime: '09:45',
-          durationMinutes: 45,
-          slotType: 'single',
-          price: 950,
-          isOnline: false,
-          status: 'confirmed',
-          notes: 'Første konsultasjon',
-          createdAt: new Date().toISOString()
-        }
-      ];
+      const seedAppointments: Appointment[] = [];
       this.setLocal('appointments', seedAppointments);
 
       // Opprett eksempel journalnotat (kryptert)
@@ -579,7 +584,7 @@ class DatabaseService {
     if (this.migrationInProgress || !isFirebaseConfigured || !db) return;
     if (typeof window !== 'undefined') {
       try {
-        if (sessionStorage.getItem('dintid_migrated_v1_done')) return;
+        if (sessionStorage.getItem('dintid_migrated_v2_done')) return;
       } catch {}
     }
     this.migrationInProgress = true;
@@ -592,8 +597,20 @@ class DatabaseService {
         for (const docSnap of rootAptsSnap.docs) {
           const data = docSnap.data() as Appointment;
           const compId = data.companyId || 'comp_hovden';
-          await setDoc(doc(db, 'companies', compId, 'appointments', docSnap.id), cleanForFirestore(data)).catch(() => null);
+          const clean = cleanForFirestore({ ...data, id: docSnap.id, companyId: compId });
+          await setDoc(doc(db, 'companies', compId, 'appointments', docSnap.id), clean).catch(() => null);
           await deleteDoc(doc(db, 'appointments', docSnap.id)).catch(() => null);
+        }
+      }
+
+      // Sørg for at eksisterende avtaler i /companies/comp_hovden/appointments har companyId satt
+      const compAptsSnap = await getDocs(collection(db, 'companies', 'comp_hovden', 'appointments')).catch(() => null);
+      if (compAptsSnap && !compAptsSnap.empty) {
+        for (const docSnap of compAptsSnap.docs) {
+          const data = docSnap.data() as Appointment;
+          if (!data.companyId) {
+            await setDoc(doc(db, 'companies', 'comp_hovden', 'appointments', docSnap.id), cleanForFirestore({ ...data, id: docSnap.id, companyId: 'comp_hovden' })).catch(() => null);
+          }
         }
       }
 
@@ -603,7 +620,7 @@ class DatabaseService {
         for (const docSnap of rootJournalsSnap.docs) {
           const data = docSnap.data() as JournalEntry;
           const compId = data.companyId || 'comp_hovden';
-          await setDoc(doc(db, 'companies', compId, 'journals', docSnap.id), cleanForFirestore(data)).catch(() => null);
+          await setDoc(doc(db, 'companies', compId, 'journals', docSnap.id), cleanForFirestore({ ...data, id: docSnap.id, companyId: compId })).catch(() => null);
           await deleteDoc(doc(db, 'journals', docSnap.id)).catch(() => null);
         }
       }
@@ -654,8 +671,13 @@ class DatabaseService {
       if (rootUsersSnap && !rootUsersSnap.empty) {
         for (const docSnap of rootUsersSnap.docs) {
           const u = docSnap.data() as UserProfile;
-          if (u.companyId && u.role !== 'superadmin') {
-            await setDoc(doc(db, 'companies', u.companyId, 'users', docSnap.id), cleanForFirestore(u)).catch(() => null);
+          if (u.role !== 'superadmin') {
+            const effectiveCompId = u.companyId || 'comp_hovden';
+            const cleanUser = cleanForFirestore({ ...u, uid: docSnap.id, companyId: effectiveCompId });
+            await setDoc(doc(db, 'companies', effectiveCompId, 'users', docSnap.id), cleanUser).catch(() => null);
+            if (!u.companyId) {
+              await setDoc(doc(db, 'users', docSnap.id), cleanUser).catch(() => null);
+            }
           }
         }
       }
@@ -672,7 +694,7 @@ class DatabaseService {
 
       if (typeof window !== 'undefined') {
         try {
-          sessionStorage.setItem('dintid_migrated_v1_done', 'true');
+          sessionStorage.setItem('dintid_migrated_v2_done', 'true');
         } catch {}
       }
       console.log('Migrering til flerbedriftshierarki fullført.');
@@ -697,7 +719,14 @@ class DatabaseService {
         try {
           const snap = await getDocs(collection(db, 'users'));
           if (!snap.empty) {
-            const users = snap.docs.map(d => d.data() as UserProfile);
+            const users: UserProfile[] = snap.docs.map(d => {
+              const u = d.data() as UserProfile;
+              return {
+                ...u,
+                uid: u.uid || d.id,
+                companyId: u.role === 'superadmin' ? u.companyId : (u.companyId || 'comp_hovden')
+              };
+            });
             // Sørg for at superadmin total.tid1@gmail.com er lagret i Firestore
             if (!users.some(u => u.email.toLowerCase() === 'total.tid1@gmail.com')) {
               const superSeed = SEED_USERS.find(u => u.uid === 'u_superadmin_total');
@@ -756,21 +785,56 @@ class DatabaseService {
 
     const target = filterCompanyId || this.getActiveCompanyId() || 'comp_hovden';
 
+    // Hent alle brukere fra rot /users (inkluderer alle klienter og administratorer)
+    const allUsers = await this.getAllUsers(actualForceRefresh);
+
+    let subUsers: UserProfile[] = [];
     if (isFirebaseConfigured && db) {
       try {
         const snap = await getDocs(collection(db, 'companies', target, 'users')).catch(() => null);
         if (snap && !snap.empty) {
-          const compUsers = snap.docs.map(d => d.data() as UserProfile);
-          const cleaned = this.sanitizeUsers(compUsers);
-          return cleaned;
+          subUsers = snap.docs.map(d => ({
+            ...d.data(),
+            uid: d.id,
+            companyId: target
+          } as UserProfile));
         }
       } catch (e) {
         console.warn('Kunne ikke hente bedriftsbrukere fra subcollection:', e);
       }
     }
 
-    const all = await this.getAllUsers(actualForceRefresh);
-    return all.filter(u => u.companyId === target || (!u.companyId && target === 'comp_hovden'));
+    // Slå sammen brukere fra rot /users og subcollection uten duplikater
+    const userMap = new Map<string, UserProfile>();
+
+    for (const u of allUsers) {
+      const userComp = u.companyId || 'comp_hovden';
+      if (userComp === target) {
+        userMap.set(u.uid, { ...u, companyId: target });
+      }
+    }
+
+    for (const u of subUsers) {
+      const existing = userMap.get(u.uid);
+      userMap.set(u.uid, { ...existing, ...u, companyId: target });
+    }
+
+    const merged = Array.from(userMap.values());
+    const cleaned = this.sanitizeUsers(merged);
+
+    // Bakgrunnssynk til Firestore: Sørg for at alle bedriftsbrukere (inkludert klienter) finnes i subcollection
+    if (isFirebaseConfigured && db) {
+      for (const u of cleaned) {
+        if (u.role !== 'superadmin' && !subUsers.some(su => su.uid === u.uid)) {
+          setDoc(doc(db, 'companies', target, 'users', u.uid), cleanForFirestore(u)).catch(() => null);
+        }
+        if (!u.companyId || u.companyId !== target) {
+          setDoc(doc(db, 'users', u.uid), cleanForFirestore({ ...u, companyId: target })).catch(() => null);
+        }
+      }
+    }
+
+    return cleaned;
   }
 
   public async getUserById(uid: string): Promise<UserProfile | null> {
@@ -1005,7 +1069,7 @@ class DatabaseService {
     const now = Date.now();
     if (!actualForceRefresh && this.memoryAppointments && (now - this.memoryAppointmentsTime < 10000)) {
       if (filterCompanyId === 'all') return this.memoryAppointments;
-      return this.memoryAppointments.filter(a => a.companyId === target || (!a.companyId && target === 'comp_hovden'));
+      return this.memoryAppointments.filter(a => (a.companyId || 'comp_hovden') === target);
     }
 
     const cached = this.getCachedAppointments(filterCompanyId);
@@ -1018,24 +1082,40 @@ class DatabaseService {
             // Superadmin: Hent alle avtaler på tvers av alle bedrifter via collectionGroup
             const snap = await getDocs(collectionGroup(db, 'appointments')).catch(() => null);
             if (snap && !snap.empty) {
-              apts = snap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+              apts = snap.docs.map(d => ({
+                ...d.data(),
+                id: d.id,
+                companyId: d.data().companyId || 'comp_hovden'
+              } as Appointment));
             } else {
               // Fallback til rot hvis ikke migrert enda
               const rootSnap = await getDocs(collection(db, 'appointments')).catch(() => null);
               if (rootSnap && !rootSnap.empty) {
-                apts = rootSnap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+                apts = rootSnap.docs.map(d => ({
+                  ...d.data(),
+                  id: d.id,
+                  companyId: d.data().companyId || 'comp_hovden'
+                } as Appointment));
               }
             }
           } else {
             // Hent kun avtaler for denne spesifikke bedriften (strikt multi-tenant)
             const snap = await getDocs(collection(db, 'companies', target, 'appointments')).catch(() => null);
             if (snap && !snap.empty) {
-              apts = snap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+              apts = snap.docs.map(d => ({
+                ...d.data(),
+                id: d.id,
+                companyId: d.data().companyId || target
+              } as Appointment));
             } else {
               // Sjekk om det ligger avtaler i rot for denne bedriften
               const legacySnap = await getDocs(query(collection(db, 'appointments'), where('companyId', '==', target))).catch(() => null);
               if (legacySnap && !legacySnap.empty) {
-                apts = legacySnap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+                apts = legacySnap.docs.map(d => ({
+                  ...d.data(),
+                  id: d.id,
+                  companyId: target
+                } as Appointment));
                 for (const a of apts) {
                   await setDoc(doc(db, 'companies', target, 'appointments', a.id), cleanForFirestore(a)).catch(() => null);
                   await deleteDoc(doc(db, 'appointments', a.id)).catch(() => null);
@@ -1044,14 +1124,38 @@ class DatabaseService {
             }
           }
 
+          // Sikre at avtaler i Firestore alltid har companyId satt
+          for (const a of apts) {
+            if (!a.companyId) {
+              a.companyId = target;
+              setDoc(doc(db, 'companies', target, 'appointments', a.id), cleanForFirestore(a)).catch(() => null);
+            }
+          }
+
           if (apts.length > 0) {
             const existingAll = this.getLocal<Appointment[]>('appointments', []);
-            let merged = [...existingAll];
-            if (filterCompanyId === 'all') {
-              merged = apts;
-            } else {
-              merged = merged.filter(a => a.companyId !== target).concat(apts);
+            const aptMap = new Map<string, Appointment>();
+
+            // 1. Behold avtaler fra andre bedrifter dersom vi ikke henter alle
+            if (filterCompanyId !== 'all') {
+              for (const a of existingAll) {
+                if (a && a.id) {
+                  const comp = a.companyId || 'comp_hovden';
+                  if (comp !== target) {
+                    aptMap.set(a.id, { ...a, companyId: comp });
+                  }
+                }
+              }
             }
+
+            // 2. Legg inn avtalene fra Firestore (garanterer ingen duplikater etter ID!)
+            for (const a of apts) {
+              if (a && a.id) {
+                aptMap.set(a.id, { ...a, companyId: a.companyId || target });
+              }
+            }
+
+            const merged = Array.from(aptMap.values());
             const hasChanged = JSON.stringify(merged) !== JSON.stringify(this.memoryAppointments);
             this.memoryAppointments = merged;
             this.memoryAppointmentsTime = Date.now();
@@ -1060,11 +1164,11 @@ class DatabaseService {
               this.notifyDataUpdated('appointments');
             }
             if (filterCompanyId === 'all') return merged;
-            return merged.filter(a => a.companyId === target || (!a.companyId && target === 'comp_hovden'));
+            return merged.filter(a => (a.companyId || 'comp_hovden') === target);
           } else if (cached.length > 0 && filterCompanyId !== 'all') {
             for (const apt of cached) {
               const comp = apt.companyId || target;
-              await setDoc(doc(db, 'companies', comp, 'appointments', apt.id), cleanForFirestore(apt)).catch(() => null);
+              await setDoc(doc(db, 'companies', comp, 'appointments', apt.id), cleanForFirestore({ ...apt, companyId: comp })).catch(() => null);
             }
           }
         } catch (e) {
@@ -1096,19 +1200,31 @@ class DatabaseService {
         const compSnap = await getDocs(compQ).catch(() => null);
 
         if (compSnap && !compSnap.empty) {
-          apts = compSnap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+          apts = compSnap.docs.map(d => ({
+            ...d.data(),
+            id: d.id,
+            companyId: d.data().companyId || compId
+          } as Appointment));
         } else {
           // 2. Prøv collectionGroup for å finne avtaler på tvers hvis klienten har byttet bedrift
           const cgQ = query(collectionGroup(db, 'appointments'), where('clientId', '==', clientId));
           const cgSnap = await getDocs(cgQ).catch(() => null);
           if (cgSnap && !cgSnap.empty) {
-            apts = cgSnap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+            apts = cgSnap.docs.map(d => ({
+              ...d.data(),
+              id: d.id,
+              companyId: d.data().companyId || compId
+            } as Appointment));
           } else {
             // 3. Fallback til rot dersom migrering ikke er fullført
             const legacyQ = query(collection(db, 'appointments'), where('clientId', '==', clientId));
             const legacySnap = await getDocs(legacyQ).catch(() => null);
             if (legacySnap && !legacySnap.empty) {
-              apts = legacySnap.docs.map(d => ({ ...d.data(), id: d.id } as Appointment));
+              apts = legacySnap.docs.map(d => ({
+                ...d.data(),
+                id: d.id,
+                companyId: d.data().companyId || compId
+              } as Appointment));
               for (const apt of apts) {
                 const targetComp = apt.companyId || compId;
                 await setDoc(doc(db, 'companies', targetComp, 'appointments', apt.id), cleanForFirestore(apt)).catch(() => null);
@@ -1120,7 +1236,18 @@ class DatabaseService {
 
         if (apts.length > 0) {
           const existing = this.getLocal<Appointment[]>('appointments', []);
-          const merged = existing.filter(a => a.clientId !== clientId).concat(apts);
+          const aptMap = new Map<string, Appointment>();
+          for (const a of existing) {
+            if (a && a.id && a.clientId !== clientId) {
+              aptMap.set(a.id, a);
+            }
+          }
+          for (const a of apts) {
+            if (a && a.id) {
+              aptMap.set(a.id, { ...a, companyId: a.companyId || compId });
+            }
+          }
+          const merged = Array.from(aptMap.values());
           this.setLocal('appointments', merged);
           return apts;
         }
@@ -1168,6 +1295,7 @@ class DatabaseService {
       apt.cancellationReason = reason || 'Avbestilt av bruker/admin';
       apt.updatedAt = new Date().toISOString();
       const compId = apt.companyId || this.getActiveCompanyId() || 'comp_hovden';
+      apt.companyId = compId;
 
       this.memoryAppointments = appointments;
       this.memoryAppointmentsTime = Date.now();

@@ -71,8 +71,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const loadData = async () => {
     const [apts, users] = await Promise.all([
-      dbService.getAppointments(),
-      dbService.getUsers()
+      dbService.getAppointments(true),
+      dbService.getUsers(true)
     ]);
     setAppointments(apts);
     setClients(users.filter(u => u.role === 'client'));

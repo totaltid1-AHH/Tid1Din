@@ -243,7 +243,7 @@ export const SuperAdminPanel: React.FC = () => {
       await dbService.logAction(
         { uid: currentUser.uid, email: currentUser.email, role: currentUser.role },
         'update_admin_permissions',
-        `Endret profil og rolle for ${updatedUser.displayName} til ${updatedUser.role === 'hovedadmin' ? 'Hovedadministrator (Super-admin)' : 'Terapeut/Klinikkadministrator'}`
+        `Endret profil og rolle for ${updatedUser.displayName} til ${updatedUser.role === 'hovedadmin' ? 'Hovedadministrator (Klinikk)' : 'Terapeut'}`
       );
     }
     setSaveSuccessMessage(`Endringer for ${formatTherapistName(updatedUser.displayName)} ble lagret!`);
@@ -258,8 +258,8 @@ export const SuperAdminPanel: React.FC = () => {
 
     const isPromote = newRole === 'hovedadmin';
     const confirmMsg = isPromote 
-      ? `Vil du gjøre ${therapist.displayName} til Hovedadministrator (Super-admin)?\n\nBrukeren vil få nøyaktig samme rettigheter som super-admin, inkludert full tilgang til systeminnstillinger, API-nøkler, SMS-konfigurasjon og alle pasientopplysninger.`
-      : `Vil du endre rollen for ${therapist.displayName} fra Hovedadministrator til Terapeut/Klinikkadministrator?`;
+      ? `Vil du gjøre ${therapist.displayName} til Hovedadministrator for klinikken?\n\nBrukeren vil få full administrativ tilgang til klinikkens innstillinger, personell, åpningstider og pasientopplysninger for denne klinikken.\n\n(Super-admin er forbeholdt multi-SaaS plattforminnlogging og påvirkes ikke).`
+      : `Vil du endre rollen for ${therapist.displayName} fra Hovedadministrator til Terapeut?`;
 
     if (!window.confirm(confirmMsg)) {
       return;
@@ -286,11 +286,11 @@ export const SuperAdminPanel: React.FC = () => {
       await dbService.logAction(
         { uid: currentUser.uid, email: currentUser.email, role: currentUser.role },
         'update_admin_permissions',
-        `Endret rolle for ${updatedUser.displayName} til ${isPromote ? 'Hovedadministrator (Super-admin)' : 'Terapeut/Klinikkadministrator'}`
+        `Endret rolle for ${updatedUser.displayName} til ${isPromote ? 'Hovedadministrator (Klinikk)' : 'Terapeut'}`
       );
     }
 
-    setSaveSuccessMessage(`${updatedUser.displayName} er nå oppdatert til ${isPromote ? 'Hovedadministrator (Super-admin)' : 'Terapeut'}!`);
+    setSaveSuccessMessage(`${updatedUser.displayName} er nå oppdatert til ${isPromote ? 'Hovedadministrator for klinikken' : 'Terapeut'}!`);
     setTimeout(() => setSaveSuccessMessage(null), 3000);
   };
 
@@ -478,36 +478,54 @@ export const SuperAdminPanel: React.FC = () => {
           )}
         </div>
 
-        {/* Faner */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+        {/* Faner for klinikkinnstillinger - tilpasset mobilskjerm i 3 jevne kolonner uten sideveis scrolling */}
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 w-full p-1 bg-slate-100/90 rounded-xl">
           <button
+            type="button"
             onClick={() => setActiveSubTab('working_hours')}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 flex-shrink-0 ${
-              activeSubTab === 'working_hours' ? 'bg-sky-600 text-white font-semibold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`py-2 px-1 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 text-center cursor-pointer min-w-0 ${
+              activeSubTab === 'working_hours' 
+                ? 'bg-sky-600 text-white shadow-xs' 
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Arbeidstid & Pris</span>
+            <Clock className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="truncate">
+              <span className="hidden sm:inline">Arbeidstid & Pris</span>
+              <span className="sm:hidden">Arbeidstid</span>
+            </span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('admins')}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 flex-shrink-0 ${
-              activeSubTab === 'admins' ? 'bg-sky-600 text-white font-semibold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`py-2 px-1 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 text-center cursor-pointer min-w-0 ${
+              activeSubTab === 'admins' 
+                ? 'bg-sky-600 text-white shadow-xs' 
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            <span>Terapeuter ({therapistList.length})</span>
+            <Users className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="truncate">
+              <span className="hidden sm:inline">Terapeuter ({therapistList.length})</span>
+              <span className="sm:hidden">Terapeuter</span>
+            </span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('sms')}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 flex-shrink-0 ${
-              activeSubTab === 'sms' ? 'bg-sky-600 text-white font-semibold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            className={`py-2 px-1 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 text-center cursor-pointer min-w-0 ${
+              activeSubTab === 'sms' 
+                ? 'bg-sky-600 text-white shadow-xs' 
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>SMS & Varsler</span>
+            <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="truncate">
+              <span className="hidden sm:inline">SMS & Varsler</span>
+              <span className="sm:hidden">SMS</span>
+            </span>
           </button>
         </div>
       </div>
@@ -647,9 +665,9 @@ export const SuperAdminPanel: React.FC = () => {
                                 type="button"
                                 onClick={() => handleQuickRoleToggle(therapist, 'hovedadmin')}
                                 className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
-                                title="Gjør til Hovedadministrator (Super-admin med fulle rettigheter)"
+                                title="Gjør til Hovedadministrator for klinikken"
                               >
-                                <ShieldAlert className="w-3.5 h-3.5 text-indigo-600" />
+                                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
                                 <span>Gjør til Hovedadmin</span>
                               </button>
                             ) : (
@@ -657,7 +675,7 @@ export const SuperAdminPanel: React.FC = () => {
                                 type="button"
                                 onClick={() => handleQuickRoleToggle(therapist, 'admin')}
                                 className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
-                                title="Sett rolle tilbake til vanlig Terapeut / Klinikkadministrator"
+                                title="Sett rolle tilbake til vanlig Terapeut"
                               >
                                 <span>Endre til Terapeut</span>
                               </button>
@@ -1861,8 +1879,8 @@ export const SuperAdminPanel: React.FC = () => {
                     onChange={(e) => setEditTherapistRole(e.target.value as 'admin' | 'hovedadmin')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white font-medium focus:ring-2 focus:ring-sky-500 focus:outline-none disabled:bg-slate-100 disabled:cursor-not-allowed"
                   >
-                    <option value="admin">Terapeut / Klinikkadministrator (admin)</option>
-                    <option value="hovedadmin">Hovedadministrator / Super-admin (hovedadmin - fulle rettigheter)</option>
+                    <option value="admin">Terapeut (admin)</option>
+                    <option value="hovedadmin">Hovedadministrator for klinikken (hovedadmin - fulle klinikkrettigheter)</option>
                   </select>
                   {editingTherapist.uid === currentUser?.uid && (
                     <p className="text-[10px] text-slate-400">
@@ -1871,11 +1889,11 @@ export const SuperAdminPanel: React.FC = () => {
                   )}
                   {editTherapistRole === 'hovedadmin' && (
                     <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-start gap-2.5 mt-2">
-                      <ShieldAlert className="w-4 h-4 text-indigo-600 flex-shrink-0 mt-0.5" />
+                      <ShieldCheck className="w-4 h-4 text-indigo-600 flex-shrink-0 mt-0.5" />
                       <div className="space-y-0.5">
-                        <span className="font-bold block">Fulle super-admin rettigheter</span>
+                        <span className="font-bold block">Fulle rettigheter for klinikken</span>
                         <p className="text-[11px] text-indigo-800 leading-relaxed">
-                          Hovedadministrator har nøyaktig samme rettigheter som Super-admin (full tilgang til Super-admin-menyen, GatewayAPI, SMS-maler, systemlogger, behandlingssted og alle pasientjournaler).
+                          Hovedadministrator har full tilgang til klinikkens oppsett, terapeuter, åpningstider, SMS-innstillinger og pasientjournaler for denne klinikken. Super-admin er forbeholdt multi-SaaS innlogging og plattformstyring.
                         </p>
                       </div>
                     </div>
